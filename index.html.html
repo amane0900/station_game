@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>関西・東海 駅当てゲーム（全駅対応版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.14), transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(251, 191, 36, 0.12), transparent 42%),
+        linear-gradient(160deg, #070b14 0%, #0f172a 55%, #111827 100%);
+      min-height: 100vh;
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+    }
+    .led-text {
+      text-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
+    }
+    @keyframes trainMove {
+      0% { transform: translateX(-24px); opacity: 0; }
+      20% { opacity: 1; }
+      80% { opacity: 1; }
+      100% { transform: translateX(120px); opacity: 0; }
+    }
+    .animate-train {
+      animation: trainMove 1.1s ease-in-out infinite;
+    }
+    .fade-in {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body class="text-slate-100 antialiased flex flex-col items-center justify-center p-3 sm:p-6">
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-950 text-xs font-black px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+    コピーしました！
+  </div>
+
+  <!-- メインカード（駅の案内サイン・発車標風） -->
+  <main class="w-full max-w-md bg-slate-900/95 backdrop-blur rounded-3xl shadow-2xl border border-slate-700/80 overflow-hidden ring-1 ring-white/5">
+    <!-- ヘッダー -->
+    <header class="bg-slate-950 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-xl shadow-inner">
+          🚉
+        </div>
+        <div>
+          <p class="text-[10px] font-bold tracking-widest text-amber-400 led-text uppercase">All Stations Mode</p>
+          <h1 class="text-base font-black tracking-tight leading-tight">関西・東海 駅当てゲーム</h1>
+        </div>
+      </div>
+      <button id="btn-restart-top" class="text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-3 py-1.5 rounded-lg transition cursor-pointer">
+        最初から
+      </button>
+    </header>
+    <div class="h-1 w-full bg-gradient-to-r from-amber-400 via-sky-400 to-emerald-400"></div>
+
+    <!-- コンテンツ領域 -->
+    <div class="p-5 sm:p-6 relative min-h-[430px] flex flex-col justify-center">
+
+      <!-- 1. スタート画面 -->
+      <section id="screen-start" class="text-center space-y-5 fade-in">
+        <div class="bg-slate-950 border-2 border-slate-700 rounded-2xl p-4 shadow-inner">
+          <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 mb-2">
+            <span>◀ KANSAI</span>
+            <span class="text-amber-400 led-text">● 全駅対応モード</span>
+            <span>TOKAI ▶</span>
+          </div>
+          <h2 class="text-xl font-black text-white tracking-wide">思い浮かべている駅を<br><span class="text-amber-300">ズバリ当てます！</span></h2>
+          <p class="text-xs text-slate-400 leading-relaxed mt-2">
+            京都・大阪・奈良・兵庫・和歌山・三重・愛知・岐阜・静岡の<br>
+            <strong class="text-sky-300">全駅</strong>から1駅を思い浮かべてください。
+          </p>
+        </div>
+
+        <!-- データ読み込みステータス -->
+        <div id="data-status-box" class="bg-slate-800/70 rounded-2xl p-4 text-left space-y-2 border border-slate-700">
+          <p id="data-status-text" class="text-xs font-bold text-amber-300">⏳ stations.json を確認中...</p>
+          <div id="manual-upload-wrap" class="hidden pt-1 space-y-2">
+            <p class="text-[11px] text-slate-400">プレビュー環境では下のボタンからダウンロードした <code class="text-sky-300">stations.json</code> を選ぶと今すぐ全駅で遊べます。</p>
+            <input id="file-json" type="file" accept=".json" class="block w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-amber-400 file:text-slate-950 file:font-black hover:file:bg-amber-300 cursor-pointer">
+          </div>
+        </div>
+
+        <div class="space-y-2.5 pt-1">
+          <button id="btn-start" disabled class="w-full py-3.5 px-6 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-sm shadow-lg shadow-amber-500/20 active:scale-[0.98] transition cursor-pointer">
+            ゲームをはじめる 🚦
+          </button>
+          <a id="btn-share-start" href="#" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition">
+            <span>𝕏</span> このゲームをシェアする
+          </a>
+        </div>
+      </section>
+
+      <!-- 2. 質問画面 -->
+      <section id="screen-question" class="hidden space-y-5 fade-in">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-xs font-bold">
+            <span id="question-count" class="text-slate-950 bg-amber-400 px-2.5 py-0.5 rounded-md">Q1</span>
+            <span id="remaining-text" class="text-sky-300">有力候補: - 駅</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+            <div id="confidence-bar" class="h-full bg-gradient-to-r from-amber-400 via-sky-400 to-emerald-400 rounded-full transition-all duration-500" style="width: 5%"></div>
+          </div>
+        </div>
+
+        <!-- 質問カード -->
+        <div class="bg-slate-950 border-2 border-slate-700 rounded-2xl p-5 min-h-[126px] flex flex-col justify-center items-center text-center space-y-2 shadow-inner">
+          <span id="question-category" class="text-[11px] font-bold text-amber-300 bg-amber-400/15 border border-amber-400/30 px-2.5 py-0.5 rounded-md">
+            エリア
+          </span>
+          <p id="question-text" class="text-base sm:text-lg font-bold text-white leading-snug">
+            質問を読み込んでいます...
+          </p>
+        </div>
+
+        <!-- 5択ボタン -->
+        <div class="grid grid-cols-1 gap-2">
+          <button data-answer="yes" class="choice-btn w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-sm active:scale-[0.98] transition cursor-pointer">
+            はい
+          </button>
+          <button data-answer="probably_yes" class="choice-btn w-full py-2.5 px-4 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/40 font-bold text-sm active:scale-[0.98] transition cursor-pointer">
+            多分はい
+          </button>
+          <button data-answer="unknown" class="choice-btn w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold text-sm active:scale-[0.98] transition cursor-pointer">
+            わからない / スキップ
+          </button>
+          <button data-answer="probably_no" class="choice-btn w-full py-2.5 px-4 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-500/40 font-bold text-sm active:scale-[0.98] transition cursor-pointer">
+            たぶんいいえ
+          </button>
+          <button data-answer="no" class="choice-btn w-full py-3 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-black text-sm shadow-sm active:scale-[0.98] transition cursor-pointer">
+            いいえ
+          </button>
+        </div>
+
+        <div class="flex justify-center pt-1">
+          <button id="btn-undo" disabled class="text-xs font-bold text-slate-400 hover:text-amber-300 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer">
+            ← 1つ前の質問に戻る
+          </button>
+        </div>
+      </section>
+
+      <!-- ローディングオーバーレイ -->
+      <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center z-20 rounded-b-3xl">
+        <div class="w-36 h-12 relative overflow-hidden flex items-center">
+          <div class="text-3xl animate-train">🚆</div>
+          <div class="absolute bottom-2 left-0 right-0 h-0.5 bg-amber-400/60"></div>
+        </div>
+        <p class="text-xs font-bold text-amber-300 led-text mt-2">全駅データから絞り込み中...</p>
+      </div>
+
+      <!-- 3. 結果画面（駅名標スタイル） -->
+      <section id="screen-result" class="hidden text-center space-y-4 fade-in">
+        <p id="result-subtitle" class="text-xs font-bold text-slate-400">あなたの思い浮かべている駅は…</p>
+        <div class="bg-slate-950 border-2 border-slate-600 rounded-2xl p-5 space-y-3 shadow-inner">
+          <div class="text-5xl">🚉</div>
+          <div class="space-y-1">
+            <h2 id="result-name" class="text-2xl font-black text-white tracking-wider">京都駅</h2>
+            <div class="h-1.5 w-full bg-gradient-to-r from-sky-400 via-amber-400 to-emerald-400 rounded-full"></div>
+          </div>
+          <div class="text-left bg-slate-900 rounded-xl p-3 border border-slate-700 space-y-1.5 text-xs">
+            <div class="flex gap-2">
+              <span class="font-bold text-amber-400 w-16 shrink-0">府県</span>
+              <span id="meta-pref" class="font-semibold text-slate-100">-</span>
+            </div>
+            <div class="flex gap-2">
+              <span class="font-bold text-amber-400 w-16 shrink-0">路線</span>
+              <span id="meta-lines" class="font-semibold text-slate-200">-</span>
+            </div>
+            <div class="flex gap-2">
+              <span class="font-bold text-amber-400 w-16 shrink-0">事業者</span>
+              <span id="meta-companies" class="font-semibold text-slate-300">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="verify-box" class="space-y-2">
+          <p class="text-xs font-bold text-slate-200">合っていますか？</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-correct" class="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition cursor-pointer">
+              当たり！🎉
+            </button>
+            <button id="btn-wrong-continue" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold text-sm transition cursor-pointer">
+              違う（続ける）
+            </button>
+          </div>
+          <button id="btn-giveup" class="text-xs font-bold text-slate-400 hover:text-amber-300 pt-1 cursor-pointer">
+            参った！答えの駅を教える
+          </button>
+        </div>
+
+        <div id="celebrate-box" class="hidden bg-emerald-950/70 border border-emerald-500/50 rounded-2xl p-4 space-y-1">
+          <p class="text-base font-black text-emerald-300">やったー！見事的中！🎉</p>
+          <p id="celebrate-meta" class="text-xs text-emerald-200 font-medium"></p>
+        </div>
+
+        <div id="teach-box" class="hidden bg-slate-800/80 border border-slate-700 rounded-2xl p-4 space-y-3 text-left">
+          <p class="text-xs font-bold text-white text-center">残念…参りました！<br>どの駅を思い浮かべていましたか？</p>
+          <form id="teach-form" class="space-y-2">
+            <input
+              id="actual-station-input"
+              type="text"
+              placeholder="例：熊野市、三瀬谷、伏見稲荷 など"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-600 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+            >
+            <p id="teach-error" class="hidden text-xs font-bold text-rose-400">駅名を入力してください</p>
+            <button
+              type="submit"
+              class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition cursor-pointer"
+            >
+              答えを送信する
+            </button>
+          </form>
+        </div>
+
+        <div id="reaction-box" class="hidden bg-amber-950/60 border border-amber-500/50 rounded-2xl p-4 space-y-1">
+          <p id="reaction-thanks" class="text-sm font-black text-amber-300"></p>
+          <p id="reaction-text" class="text-xs text-amber-100"></p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-2">
+          <a id="btn-share-result" href="#" target="_blank" rel="noopener noreferrer" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition">
+            <span>𝕏</span> 結果をシェア
+          </a>
+          <button id="btn-copy-result" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs transition cursor-pointer">
+            📋 結果をコピー
+          </button>
+        </div>
+        <button id="btn-restart-result" class="w-full py-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-sm transition cursor-pointer">
+          もう一度あそぶ 🔄
+        </button>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 関西・東海 駅当てゲーム（全駅対応・5択スコア推理エンジン）
+    // =========================================================================
+    const KANSAI_PREFS = new Set(['京都府', '大阪府', '奈良県', '兵庫県', '和歌山県']);
+    const SEA_KEYWORDS = ['海', '浜', '磯', '湾', '港', '岬', '灘', '汐', '潮', '浦', '岸', '江', '洲', '島', '崎', '漁'];
+    const COMMON_KANJI = [
+      '市', '川', '山', '海', '田', '野', '谷', '原', '橋', '町', '津', '口',
+      '島', '崎', '浜', '丘', '森', '池', '沢', '寺', '社', '宮', '城', '本',
+      '新', '東', '西', '南', '北', '上', '下', '中', '大', '小', '高', '長',
+      '富', '福', '松', '竹', '梅', '桜', '駅', '前', '台', '園', '里', '村',
+      '府', '県', '都', '京', '阪', '名', '静', '神', '奈', '和', '岐', '三',
+      '熊', '瀬', '伊', '志', '尾', '羽', '岡', '井', '平', '木', '水', '石',
+      '泉', '滝', '岩', '白', '黒', '赤', '青', '金', '銀', '日', '月', '星'
+    ];
+
+    let allStations = [];
+    let history = [];
+    let scores = [];
+    let wrongGuesses = new Set();
+    let candidates = [];
+    let currentQuestion = null;
+    let askedKeys = new Set();
+    let currentGuess = null;
+    let shareTextCache = '';
+
+    // 共通UIヘルパー
+    function $(id) {
+      return document.getElementById(id);
+    }
+
+    function showToast(msg) {
+      const toast = $('toast');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      setTimeout(() => toast.classList.add('opacity-0'), 2200);
+    }
+
+    function showScreen(name) {
+      ['start', 'question', 'result'].forEach(s => {
+        const el = $(`screen-${s}`);
+        if (el) el.classList.toggle('hidden', s !== name);
+      });
+    }
+
+    function setLoading(flag) {
+      const overlay = $('loading-overlay');
+      if (overlay) overlay.classList.toggle('hidden', !flag);
+    }
+
+    function copyTextToClipboard(text) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('結果をコピーしました！📋');
+      } catch (_) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    function buildTwitterIntentUrl(text) {
+      return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+    }
+
+    // stations.json の自動読み込み（失敗時は手動アップロードUIを表示）
+    async function loadStationsJson() {
+      const statusText = $('data-status-text');
+      const uploadWrap = $('manual-upload-wrap');
+      const btnStart = $('btn-start');
+
+      try {
+        const res = await fetch('./stations.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('not found');
+        const data = await res.json();
+        if (!Array.isArray(data) || data.length === 0) throw new Error('empty');
+        allStations = data;
+        statusText.textContent = `✅ 全 ${allStations.length.toLocaleString()} 駅のデータを読み込みました！`;
+        statusText.className = 'text-xs font-bold text-emerald-400';
+        uploadWrap.classList.add('hidden');
+        btnStart.disabled = false;
+      } catch (_) {
+        statusText.textContent = '📂 stations.json が見つかりません（手動で選択してください）';
+        statusText.className = 'text-xs font-bold text-amber-300';
+        uploadWrap.classList.remove('hidden');
+        btnStart.disabled = true;
+      }
+    }
+
+    function updateProgressUI() {
+      $('question-count').textContent = `Q${history.length + 1}`;
+      $('remaining-text').textContent = `有力候補: ${candidates.length.toLocaleString()} 駅`;
+      const progress = allStations.length > 0
+        ? Math.round((1 - Math.log(Math.max(1, candidates.length)) / Math.log(Math.max(2, allStations.length))) * 100)
+        : 0;
+      $('confidence-bar').style.width = `${Math.max(6, Math.min(100, progress))}%`;
+      $('btn-undo').disabled = history.length === 0;
+    }
+
+    // 200種類以上の質問プールから最適な質問を選ぶ
+    function buildBestQuestion(pool) {
+      const n = pool.length;
+      if (n <= 1) return null;
+
+      const options = [];
+      const addOption = (key, category, text, predicate, priority = 1) => {
+        if (askedKeys.has(key)) return;
+        let yes = 0;
+        for (const s of pool) if (predicate(s)) yes++;
+        if (yes === 0 || yes === n) return;
+        const balance = Math.abs(yes - n / 2) / n; // 0に近いほど半分ずつ割れる
+        options.push({ key, category, text, predicate, balance, priority });
+      };
+
+      // 1. エリア
+      addOption('area_kansai', 'エリア', '関西地方（京都・大阪・奈良・兵庫・和歌山）の駅ですか？', s => KANSAI_PREFS.has(s.pref), 3);
+
+      // 2. 都道府県
+      const prefs = [...new Set(pool.map(s => s.pref))];
+      prefs.forEach(p => {
+        addOption(`pref_${p}`, '都道府県', `${p}にある駅ですか？`, s => s.pref === p, 2.5);
+      });
+
+      // 3. 路線種別・事業者特徴
+      addOption('is_jr', '路線種別', 'JRの駅ですか？', s => (s.companies || []).some(c => c.includes('JR')), 2.4);
+      addOption('is_subway', '路線種別', '地下鉄の駅ですか？', s => (s.lines || []).some(l => l.includes('地下鉄') || l.includes('メトロ') || l.includes('Metro')), 2.2);
+      addOption('is_transfer', '駅構造', '複数の路線が乗り入れている駅ですか？', s => (s.lines || []).length >= 2, 2.0);
+      addOption('is_sea_line', '地理・風景', '海に近いエリア・海沿いの路線にある駅ですか？', s => {
+        const text = `${s.name}${(s.lines || []).join('')}`;
+        return SEA_KEYWORDS.some(k => text.includes(k)) || (s.lines || []).some(l => l.includes('紀勢') || l.includes('南海') || l.includes('山陽') || l.includes('伊豆') || l.includes('駿豆') || l.includes('参宮') || l.includes('阪和'));
+      }, 2.0);
+
+      // 4. 駅名の文字特徴
+      [2, 3, 4].forEach(len => {
+        addOption(`len_${len}`, '駅名', `駅名は${len}文字ですか？`, s => s.name.length === len, 1.8);
+      });
+      addOption('len_5plus', '駅名', '駅名は5文字以上ですか？', s => s.name.length >= 5, 1.8);
+      addOption('has_hira', '駅名', '駅名に「ひらがな」が含まれていますか？', s => /[\u3040-\u309F]/.test(s.name), 1.7);
+      addOption('has_kata', '駅名', '駅名に「カタカナ」が含まれていますか？', s => /[\u30A0-\u30FF]/.test(s.name), 1.7);
+
+      // 5. よく使われる漢字（熊野市・三瀬谷などの追究にも有効）
+      COMMON_KANJI.forEach(ch => {
+        addOption(`kanji_${ch}`, '駅名の漢字', `駅名に「${ch}」という字が含まれていますか？`, s => s.name.includes(ch), 1.4);
+      });
+
+      // 6. 鉄道会社
+      const compCounts = new Map();
+      pool.forEach(s => (s.companies || []).forEach(c => compCounts.set(c, (compCounts.get(c) || 0) + 1)));
+      Array.from(compCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 25)
+        .forEach(([comp]) => {
+          addOption(`comp_${comp}`, '鉄道会社', `「${comp}」の駅ですか？`, s => (s.companies || []).includes(comp), 2.1);
+        });
+
+      // 7. 路線名
+      const lineCounts = new Map();
+      pool.forEach(s => (s.lines || []).forEach(l => lineCounts.set(l, (lineCounts.get(l) || 0) + 1)));
+      Array.from(lineCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 35)
+        .forEach(([line]) => {
+          addOption(`line_${line}`, '路線', `「${line}」の駅ですか？`, s => (s.lines || []).includes(line), 1.9);
+        });
+
+      if (options.length === 0) return null;
+
+      // 最初の5問はランダム性を強めてアキネーター風に展開
+      if (history.length < 5) {
+        const easyPool = options.filter(o => o.priority >= 1.7);
+        const targetPool = easyPool.length > 0 ? easyPool : options;
+        return targetPool[Math.floor(Math.random() * targetPool.length)];
+      }
+
+      // 6問目以降は、優先度と分割バランスで最適質問を選出
+      options.sort((a, b) => (a.balance / a.priority) - (b.balance / b.priority));
+      return options[0];
+    }
+
+    // スコア上位から「有力候補」リストを算出
+    function computeActiveCandidates() {
+      let maxScore = -Infinity;
+      for (let i = 0; i < allStations.length; i++) {
+        const s = allStations[i];
+        if (wrongGuesses.has(`${s.name}_${s.pref}`)) continue;
+        if (scores[i] > maxScore) maxScore = scores[i];
+      }
+      const list = [];
+      for (let i = 0; i < allStations.length; i++) {
+        const s = allStations[i];
+        if (wrongGuesses.has(`${s.name}_${s.pref}`)) continue;
+        if (scores[i] >= maxScore - 3.5) {
+          list.push(s);
+        }
+      }
+      return { list, maxScore };
+    }
+
+    function renderResultScreen() {
+      setLoading(false);
+      $('result-subtitle').textContent = wrongGuesses.size === 0
+        ? 'あなたの思い浮かべている駅は…'
+        : 'もしかして、この駅ではありませんか？';
+      $('result-name').textContent = `${currentGuess.name}駅`;
+      $('meta-pref').textContent = currentGuess.pref || '-';
+      $('meta-lines').textContent = (currentGuess.lines || []).join('・') || '-';
+      $('meta-companies').textContent = (currentGuess.companies || []).join('・') || '-';
+
+      $('verify-box').classList.remove('hidden');
+      $('celebrate-box').classList.add('hidden');
+      $('teach-box').classList.add('hidden');
+      $('teach-error').classList.add('hidden');
+      $('reaction-box').classList.add('hidden');
+      $('actual-station-input').value = '';
+
+      shareTextCache = `【関西・東海 駅当てゲーム】\n推理結果：「${currentGuess.name}駅」（${currentGuess.pref}）🚉\n#駅当てゲーム`;
+      $('btn-share-result').href = buildTwitterIntentUrl(shareTextCache);
+      showScreen('result');
+    }
+
+    function nextStep() {
+      setLoading(true);
+      setTimeout(() => {
+        const { list, maxScore } = computeActiveCandidates();
+        candidates = list;
+
+        let topIdx = -1;
+        let secondScore = -Infinity;
+        for (let i = 0; i < allStations.length; i++) {
+          const s = allStations[i];
+          if (wrongGuesses.has(`${s.name}_${s.pref}`)) continue;
+          if (scores[i] === maxScore && topIdx === -1) {
+            topIdx = i;
+          } else if (scores[i] > secondScore) {
+            secondScore = scores[i];
+          }
+        }
+
+        const shouldGuess = topIdx !== -1 && (
+          candidates.length === 1 ||
+          (history.length >= 8 && maxScore - secondScore >= 3.2) ||
+          history.length >= 22
+        );
+
+        if (shouldGuess) {
+          currentGuess = allStations[topIdx];
+          renderResultScreen();
+          return;
+        }
+
+        if (candidates.length === 0) {
+          setLoading(false);
+          showScreen('result');
+          $('verify-box').classList.add('hidden');
+          $('teach-box').classList.remove('hidden');
+          return;
+        }
+
+        const q = buildBestQuestion(candidates);
+        if (!q) {
+          currentGuess = candidates[0];
+          renderResultScreen();
+          return;
+        }
+
+        currentQuestion = q;
+        $('question-category').textContent = q.category;
+        $('question-text').textContent = q.text;
+        updateProgressUI();
+        setLoading(false);
+        showScreen('question');
+      }, 220);
+    }
+
+    function launchConfetti() {
+      const canvas = $('confetti-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const colors = ['#fbbf24', '#38bdf8', '#10b981', '#f43f5e', '#a78bfa'];
+      const particles = Array.from({ length: 80 }, () => ({
+        x: Math.random() * canvas.width,
+        y: -10 - Math.random() * canvas.height * 0.4,
+        w: 6 + Math.random() * 6,
+        h: 6 + Math.random() * 10,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        vy: 2.5 + Math.random() * 4,
+        vx: (Math.random() - 0.5) * 3,
+        rot: Math.random() * 360
+      }));
+      let frame = 0;
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+          p.y += p.vy;
+          p.x += p.vx;
+          p.rot += 4;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate((p.rot * Math.PI) / 180);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx.restore();
+        });
+        frame++;
+        if (frame < 140) requestAnimationFrame(draw);
+        else ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      draw();
+    }
+
+    function startGame() {
+      if (allStations.length === 0) return;
+      scores = new Array(allStations.length).fill(0);
+      wrongGuesses = new Set();
+      candidates = [...allStations];
+      history = [];
+      askedKeys = new Set();
+      currentGuess = null;
+      showScreen('question');
+      nextStep();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      $('btn-share-start').href = buildTwitterIntentUrl('【関西・東海 駅当てゲーム】\n9府県の全駅から思い浮かべた駅をズバリ当てます！🚉\n#駅当てゲーム');
+      loadStationsJson();
+
+      $('file-json').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(String(reader.result));
+            if (!Array.isArray(data) || data.length === 0) throw new Error('無効なJSONです');
+            allStations = data;
+            $('data-status-text').textContent = `✅ 全 ${allStations.length.toLocaleString()} 駅のデータを読み込みました！`;
+            $('data-status-text').className = 'text-xs font-bold text-emerald-400';
+            $('btn-start').disabled = false;
+          } catch (err) {
+            $('data-status-text').textContent = '❌ 読み込みに失敗しました: ' + err.message;
+            $('data-status-text').className = 'text-xs font-bold text-rose-400';
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+
+      $('btn-start').addEventListener('click', startGame);
+      $('btn-restart-top').addEventListener('click', startGame);
+      $('btn-restart-result').addEventListener('click', startGame);
+
+      document.querySelectorAll('.choice-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!currentQuestion) return;
+          const ans = btn.dataset.answer;
+          history.push({ scores: [...scores], key: currentQuestion.key, question: currentQuestion });
+          askedKeys.add(currentQuestion.key);
+
+          if (ans !== 'unknown') {
+            let matchDelta = 0;
+            let mismatchDelta = 0;
+            if (ans === 'yes') { matchDelta = 1.6; mismatchDelta = -2.8; }
+            else if (ans === 'probably_yes') { matchDelta = 0.7; mismatchDelta = -0.9; }
+            else if (ans === 'probably_no') { matchDelta = -0.9; mismatchDelta = 0.7; }
+            else if (ans === 'no') { matchDelta = -2.8; mismatchDelta = 1.6; }
+
+            for (let i = 0; i < allStations.length; i++) {
+              const isMatch = currentQuestion.predicate(allStations[i]);
+              scores[i] += isMatch ? matchDelta : mismatchDelta;
+            }
+          }
+          nextStep();
+        });
+      });
+
+      $('btn-undo').addEventListener('click', () => {
+        if (history.length === 0) return;
+        const prev = history.pop();
+        scores = prev.scores;
+        askedKeys.delete(prev.key);
+        currentQuestion = prev.question;
+        candidates = computeActiveCandidates().list;
+        $('question-category').textContent = currentQuestion.category;
+        $('question-text').textContent = currentQuestion.text;
+        updateProgressUI();
+      });
+
+      $('btn-correct').addEventListener('click', () => {
+        $('verify-box').classList.add('hidden');
+        $('celebrate-box').classList.remove('hidden');
+        $('celebrate-meta').textContent = `Q${history.length}（${history.length}問）でピタリと当てました！`;
+        shareTextCache = `【関西・東海 駅当てゲーム】\n思い浮かべた「${currentGuess.name}駅」（${currentGuess.pref}）を、${history.length}問で見事に当てられました！\n#駅当てゲーム`;
+        $('btn-share-result').href = buildTwitterIntentUrl(shareTextCache);
+        launchConfetti();
+      });
+
+      $('btn-wrong-continue').addEventListener('click', () => {
+        wrongGuesses.add(`${currentGuess.name}_${currentGuess.pref}`);
+        showScreen('question');
+        nextStep();
+      });
+
+      $('btn-giveup').addEventListener('click', () => {
+        $('verify-box').classList.add('hidden');
+        $('teach-box').classList.remove('hidden');
+        setTimeout(() => $('actual-station-input').focus(), 50);
+      });
+
+      $('teach-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = $('actual-station-input').value.trim();
+        if (!val) {
+          $('teach-error').classList.remove('hidden');
+          return;
+        }
+        $('teach-box').classList.add('hidden');
+        $('reaction-box').classList.remove('hidden');
+        $('reaction-thanks').textContent = `「${val}」ですね！教えてくれてありがとうございます！`;
+        $('reaction-text').textContent = 'お見事！ゲーム側の負けです。次は当ててみせます！';
+      });
+
+      $('btn-copy-result').addEventListener('click', () => copyTextToClipboard(shareTextCache));
+    });
+  </script>
+</body>
+</html>
